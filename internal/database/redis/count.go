@@ -27,16 +27,7 @@ import (
 )
 
 func CountKey(client *redis.Client, args *models.Arguments) (models.Results, error) {
-	result, err := client.FTSearchWithArgs(context.Background(), indexName, newQuery(args), &redis.FTSearchOptions{CountOnly: true}).Result()
-	if err != nil {
-		return models.Results{}, err
-	}
-
-	return models.Results{
-		Stats: models.Statistics{
-			All: int64(result.Total),
-		},
-	}, nil
+	return search(client, args, 0, 0)
 }
 
 func CountKeyBy(client *redis.Client, args *models.Arguments) (models.Results, error) {
@@ -45,10 +36,15 @@ func CountKeyBy(client *redis.Client, args *models.Arguments) (models.Results, e
 	default:
 		return models.Results{}, errors.New("wrong Group By field")
 	}
-	results, err := client.NewAggregateBuilder(context.Background(), indexName, newQuery(args)).
-		GroupBy("@"+args.GroupBy).
-		ReduceAs(redis.SearchCount, "count").
-		Run()
+	ctx := context.Background()
+	results, err := runQuery(args, func(query string) (*redis.FTAggregateResult, error) {
+		cmd := redis.NewAggregateCmd(ctx, "FT.AGGREGATE", indexName, query,
+			"GROUPBY", 1, "@"+args.GroupBy, "REDUCE", "COUNT", 0, "AS", "count")
+		if err := client.Process(ctx, cmd); err != nil {
+			return nil, err
+		}
+		return cmd.Result()
+	})
 	if err != nil {
 		return models.Results{}, err
 	}

@@ -17,8 +17,10 @@ package redis
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/falcosecurity/falcosidekick-ui/configuration"
 	"github.com/falcosecurity/falcosidekick-ui/internal/models"
@@ -26,21 +28,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Preserve FT.ADD's insert-only behavior and set the TTL in the same operation.
-var addEvent = redis.NewScript(`
-if redis.call("EXISTS", KEYS[1]) == 1 then
-    return redis.error_reply("Document already exists")
-end
-redis.call("HSET", KEYS[1], unpack(ARGV, 2))
-if tonumber(ARGV[1]) > 0 then
-    redis.call("EXPIRE", KEYS[1], ARGV[1])
-end
-return 1
-`)
-
 func SetKey(client *redis.Client, event *models.Event) error {
-	c := configuration.GetConfiguration()
+	return setKey(client, event, time.Duration(configuration.GetConfiguration().TTL)*time.Second)
+}
 
+func setKey(client *redis.Client, event *models.Event, ttl time.Duration) error {
 	jsonString, err := json.Marshal(event)
 	if err != nil {
 		return err
@@ -54,7 +46,6 @@ func SetKey(client *redis.Client, event *models.Event) error {
 
 	key := "event:" + event.UUID
 	args := []any{
-		c.TTL,
 		fieldRule, event.Rule,
 		fieldPriority, event.Priority,
 		fieldOutput, strings.ReplaceAll(utils.Escape(event.Output), ",", ""),
@@ -68,5 +59,23 @@ func SetKey(client *redis.Client, event *models.Event) error {
 	if event.Hostname != "" {
 		args = append(args, fieldHostname, utils.Escape(event.Hostname))
 	}
-	return addEvent.Run(context.Background(), client, []string{key}, args...).Err()
+	ctx := context.Background()
+	// WATCH prevents concurrent submissions from replacing an existing event.
+	return client.Watch(ctx, func(tx *redis.Tx) error {
+		exists, err := tx.Exists(ctx, key).Result()
+		if err != nil {
+			return err
+		}
+		if exists != 0 {
+			return errors.New("event already exists")
+		}
+		_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			pipe.HSet(ctx, key, args...)
+			if ttl > 0 {
+				pipe.Expire(ctx, key, ttl)
+			}
+			return nil
+		})
+		return err
+	}, key)
 }

@@ -18,10 +18,22 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/falcosecurity/falcosidekick-ui/internal/models"
 	"github.com/falcosecurity/falcosidekick-ui/internal/utils"
 )
+
+// RediSearch 2.2 only supports prefix wildcards. Retry without the leading
+// wildcard when its parser rejects the start of a free-text filter.
+func runQuery[T any](args *models.Arguments, run func(string) (T, error)) (T, error) {
+	query := newQuery(args)
+	result, err := run(query)
+	if args.Filter != "" && err != nil && strings.HasPrefix(err.Error(), "Syntax error at offset 1 near ") {
+		return run(strings.TrimPrefix(query, "*"))
+	}
+	return result, err
+}
 
 func newQuery(args *models.Arguments) string {
 	var filter, priority, rule, source, hostname, tags, since string
@@ -38,7 +50,12 @@ func newQuery(args *models.Arguments) string {
 	if args.Rule != "" {
 		r := strings.Split(args.Rule, ",")
 		for i, j := range r {
-			r[i] = fmt.Sprintf("@rule:'%v'", j)
+			// Rule names are indexed as unescaped TEXT. Match its token
+			// boundaries without interpreting punctuation as query operators.
+			terms := strings.FieldsFunc(j, func(ch rune) bool {
+				return ch != '_' && (unicode.IsSpace(ch) || unicode.IsPunct(ch) || unicode.IsSymbol(ch))
+			})
+			r[i] = fmt.Sprintf("@rule:(%s)", strings.Join(terms, " "))
 		}
 		rule = fmt.Sprintf("(%v) ", strings.Join(r, " | "))
 	}

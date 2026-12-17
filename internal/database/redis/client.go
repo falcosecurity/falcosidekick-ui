@@ -17,6 +17,7 @@ package redis
 import (
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/falcosecurity/falcosidekick-ui/configuration"
 	"github.com/redis/go-redis/v9"
@@ -26,8 +27,11 @@ var client *redis.Client
 
 // CreateClient creates a new redis.Client in the redis package scope.
 func CreateClient() *redis.Client {
-	config := configuration.GetConfiguration()
+	client = newClient(configuration.GetConfiguration())
+	return client
+}
 
+func newClient(config *configuration.Configuration) *redis.Client {
 	// Validate the host:port address
 	host, port, err := net.SplitHostPort(config.RedisServer)
 	if err != nil {
@@ -38,13 +42,14 @@ func CreateClient() *redis.Client {
 	}
 	serverAddress := net.JoinHostPort(host, port)
 
-	client = redis.NewClient(&redis.Options{
-		Addr:     serverAddress,
-		Username: config.RedisUsername,
-		Password: config.RedisPassword,
+	return redis.NewClient(&redis.Options{
+		Addr:        serverAddress,
+		Username:    config.RedisUsername,
+		Password:    config.RedisPassword,
+		ReadTimeout: 30 * time.Second,
+		// Search returns a flat list of document IDs and fields under RESP2.
 		Protocol: 2,
 	})
-	return client
 }
 
 // GetClient returns an existing redis.Client or an error if the client

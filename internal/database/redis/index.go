@@ -16,8 +16,9 @@ package redis
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
-	"github.com/falcosecurity/falcosidekick-ui/internal/utils"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -34,13 +35,18 @@ const (
 	fieldOutputFields = "outputfields"
 )
 
-func CreateIndex(client *redis.Client) {
+func CreateIndex(client *redis.Client) error {
 	ctx := context.Background()
-	if client.Do(ctx, "FT.INFO", indexName).Err() == nil {
-		return
+	err := client.Do(ctx, "FT.INFO", indexName).Err()
+	if err == nil {
+		return nil
+	}
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "unknown index name") && !strings.Contains(msg, "no such index") && !strings.Contains(msg, "index not found") {
+		return fmt.Errorf("inspect search index %s: %w", indexName, err)
 	}
 	opts := &redis.FTCreateOptions{OnHash: true, Prefix: []interface{}{"event:"}}
-	err := client.FTCreate(ctx, indexName, opts,
+	return client.FTCreate(ctx, indexName, opts,
 		&redis.FieldSchema{FieldName: fieldOutput, FieldType: redis.SearchFieldTypeText},
 		&redis.FieldSchema{FieldName: fieldRule, FieldType: redis.SearchFieldTypeText},
 		&redis.FieldSchema{FieldName: fieldPriority, FieldType: redis.SearchFieldTypeText},
@@ -51,5 +57,4 @@ func CreateIndex(client *redis.Client) {
 		&redis.FieldSchema{FieldName: fieldTimestamp, FieldType: redis.SearchFieldTypeNumeric},
 		&redis.FieldSchema{FieldName: fieldJSON, FieldType: redis.SearchFieldTypeText},
 	).Err()
-	utils.CheckErr(err)
 }
