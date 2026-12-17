@@ -123,12 +123,16 @@ func TestEventIndex(t *testing.T) {
 		}
 	}
 
-	permanent := models.Event{UUID: randomID(), Time: now, Source: randomID(), Rule: rule}
+	permanent := models.Event{UUID: randomID(), Time: now, Source: "test" + randomID(), Rule: "Don’t touch"}
 	if err := setKey(c, &permanent, 0); err != nil {
 		t.Fatal(err)
 	}
 	key := "event:" + permanent.UUID
 	defer c.Del(ctx, key)
+	result, err := SearchKey(c, &models.Arguments{Source: permanent.Source, Rule: permanent.Rule, Limit: 1})
+	if err != nil || result.Stats.All != 1 || result.Stats.Return != 1 || result.Results.(models.Events)[0].UUID != permanent.UUID {
+		t.Errorf("Unicode rule filter: %+v, %v", result, err)
+	}
 	if ttl, err := c.TTL(ctx, key).Result(); err != nil || ttl != -1 {
 		t.Errorf("expected a persistent key, got TTL %v, %v", ttl, err)
 	}

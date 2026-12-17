@@ -50,10 +50,10 @@ func newQuery(args *models.Arguments) string {
 	if args.Rule != "" {
 		r := strings.Split(args.Rule, ",")
 		for i, j := range r {
-			// Rule names are indexed as unescaped TEXT. Match its token
-			// boundaries without interpreting punctuation as query operators.
+			// RediSearch keeps non-ASCII punctuation inside TEXT tokens.
 			terms := strings.FieldsFunc(j, func(ch rune) bool {
-				return ch != '_' && (unicode.IsSpace(ch) || unicode.IsPunct(ch) || unicode.IsSymbol(ch))
+				asciiSeparator := ch <= unicode.MaxASCII && ch != '_' && (unicode.IsPunct(ch) || unicode.IsSymbol(ch))
+				return unicode.IsSpace(ch) || asciiSeparator
 			})
 			r[i] = fmt.Sprintf("@rule:(%s)", strings.Join(terms, " "))
 		}
