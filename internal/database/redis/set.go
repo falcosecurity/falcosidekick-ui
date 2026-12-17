@@ -15,20 +15,36 @@ limitations under the License.
 package redis
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
-	"github.com/Issif/redisearch-go/redisearch"
 	"github.com/falcosecurity/falcosidekick-ui/configuration"
 	"github.com/falcosecurity/falcosidekick-ui/internal/models"
 	"github.com/falcosecurity/falcosidekick-ui/internal/utils"
+	"github.com/redis/go-redis/v9"
 )
 
-func SetKey(client *redisearch.Client, event *models.Event) error {
+// Preserve FT.ADD's insert-only behavior and set the TTL in the same operation.
+var addEvent = redis.NewScript(`
+if redis.call("EXISTS", KEYS[1]) == 1 then
+    return redis.error_reply("Document already exists")
+end
+redis.call("HSET", KEYS[1], unpack(ARGV, 2))
+if tonumber(ARGV[1]) > 0 then
+    redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return 1
+`)
+
+func SetKey(client *redis.Client, event *models.Event) error {
 	c := configuration.GetConfiguration()
 
-	jsonString, _ := json.Marshal(event)
+	jsonString, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
 
 	of := make([]string, 0, len(event.OutputFields))
 
@@ -36,21 +52,21 @@ func SetKey(client *redisearch.Client, event *models.Event) error {
 		of = append(of, fmt.Sprintf("%v", i))
 	}
 
-	doc := redisearch.NewDocument(fmt.Sprintf("event:%v", event.UUID), 1.0).
-		Set("rule", event.Rule).
-		Set("priority", event.Priority).
-		Set("output", strings.ReplaceAll(utils.Escape(event.Output), ",", "")).
-		Set("source", event.Source).
-		Set("timestamp", event.Time.UnixNano()/1e3).
-		Set("tags", utils.Escape(strings.Join(event.Tags, ","))).
-		Set("json", string(jsonString)).
-		Set("outputfields", utils.Escape(strings.Join(of, ","))).
-		Set("uuid", event.UUID).
-		SetTTL(c.TTL)
-	if event.Hostname != "" {
-		doc.Set("hostname", utils.Escape(event.Hostname))
+	key := "event:" + event.UUID
+	args := []any{
+		c.TTL,
+		"rule", event.Rule,
+		"priority", event.Priority,
+		"output", strings.ReplaceAll(utils.Escape(event.Output), ",", ""),
+		"source", event.Source,
+		"timestamp", event.Time.UnixMicro(),
+		"tags", utils.Escape(strings.Join(event.Tags, ",")),
+		"json", jsonString,
+		"outputfields", utils.Escape(strings.Join(of, ",")),
+		"uuid", event.UUID,
 	}
-
-	err := client.Index([]redisearch.Document{doc}...)
-	return err
+	if event.Hostname != "" {
+		args = append(args, "hostname", utils.Escape(event.Hostname))
+	}
+	return addEvent.Run(context.Background(), client, []string{key}, args...).Err()
 }

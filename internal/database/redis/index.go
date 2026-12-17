@@ -15,44 +15,30 @@ limitations under the License.
 package redis
 
 import (
-	"github.com/Issif/redisearch-go/redisearch"
-	utils "github.com/falcosecurity/falcosidekick-ui/internal/utils"
+	"context"
+
+	"github.com/falcosecurity/falcosidekick-ui/internal/utils"
+	"github.com/redis/go-redis/v9"
 )
 
-func isIndexExit(client *redisearch.Client) bool {
-	_, err := client.Info()
-	if err != nil {
-		if err.Error() == "NOAUTH Authentication required." {
-			utils.WriteLog("fatal", "Authentication required")
-		}
-		utils.WriteLog("warning", "Index does not exist")
-		return false
-	}
-	return true
-}
+const indexName = "search-client-1"
 
-func CreateIndex(client *redisearch.Client) {
-	if isIndexExit(client) {
+func CreateIndex(client *redis.Client) {
+	ctx := context.Background()
+	if client.Do(ctx, "FT.INFO", indexName).Err() == nil {
 		return
 	}
-
-	// Create a schema
-	schema := redisearch.NewSchema(redisearch.DefaultOptions).
-		AddField(redisearch.NewTextField("output")).
-		AddField(redisearch.NewTextField("rule")).
-		AddField(redisearch.NewTextField("priority")).
-		AddField(redisearch.NewTextField("hostname")).
-		AddField(redisearch.NewTextField("source")).
-		AddField(redisearch.NewTextField("tags")).
-		AddField(redisearch.NewTextField("outputfields")).
-		AddField(redisearch.NewNumericField("timestamp")).
-		AddField(redisearch.NewTextField("json"))
-
-	// Drop an existing index. If the index does not exist an error is returned
-	// client.Drop()
-
-	// Create the index with the given schema
-	utils.WriteLog("warning", "Create Index")
-	err := client.CreateIndex(schema)
+	opts := &redis.FTCreateOptions{OnHash: true, Prefix: []interface{}{"event:"}}
+	err := client.FTCreate(ctx, indexName, opts,
+		&redis.FieldSchema{FieldName: "output", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: "rule", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: "priority", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: "hostname", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: "source", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: "tags", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: "outputfields", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: "timestamp", FieldType: redis.SearchFieldTypeNumeric},
+		&redis.FieldSchema{FieldName: "json", FieldType: redis.SearchFieldTypeText},
+	).Err()
 	utils.CheckErr(err)
 }

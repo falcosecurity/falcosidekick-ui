@@ -15,29 +15,35 @@ limitations under the License.
 package redis
 
 import (
+	"context"
 	"encoding/json"
 
-	"github.com/Issif/redisearch-go/redisearch"
 	"github.com/falcosecurity/falcosidekick-ui/internal/models"
+	"github.com/redis/go-redis/v9"
 )
 
-func SearchKey(client *redisearch.Client, args *models.Arguments) (models.Results, error) {
-	results, count, err := client.Search(redisearch.NewQuery(newQuery(args)).SetSortBy("timestamp", false).Limit(args.Page*args.Limit, args.Limit))
+func SearchKey(client *redis.Client, args *models.Arguments) (models.Results, error) {
+	results, err := client.FTSearchWithArgs(context.Background(), indexName, newQuery(args), &redis.FTSearchOptions{
+		Return:      []redis.FTSearchReturn{{FieldName: "json"}},
+		SortBy:      []redis.FTSearchSortBy{{FieldName: "timestamp", Desc: true}},
+		LimitOffset: args.Page * args.Limit,
+		Limit:       args.Limit,
+	}).Result()
 	if err != nil {
 		return models.Results{}, err
 	}
 
 	r := models.Results{}
 	evts := models.Events{}
-	for _, i := range results {
+	for _, i := range results.Docs {
 		var e models.Event
-		if err := json.Unmarshal([]byte(i.Properties["json"].(string)), &e); err != nil {
+		if err := json.Unmarshal([]byte(i.Fields["json"]), &e); err != nil {
 			return models.Results{}, err
 		}
 		evts = append(evts, e)
 	}
 	r.Results = evts
-	r.Stats.Return = int64(len(results))
-	r.Stats.All = int64(count)
+	r.Stats.Return = int64(len(evts))
+	r.Stats.All = int64(results.Total)
 	return r, nil
 }
