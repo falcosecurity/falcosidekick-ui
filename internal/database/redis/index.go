@@ -21,7 +21,18 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const indexName = "search-client-1"
+const (
+	indexName         = "search-client-1"
+	fieldRule         = "rule"
+	fieldPriority     = "priority"
+	fieldHostname     = "hostname"
+	fieldSource       = "source"
+	fieldTags         = "tags"
+	fieldTimestamp    = "timestamp"
+	fieldJSON         = "json"
+	fieldOutput       = "output"
+	fieldOutputFields = "outputfields"
+)
 
 func CreateIndex(client *redis.Client) {
 	ctx := context.Background()
@@ -30,15 +41,15 @@ func CreateIndex(client *redis.Client) {
 	}
 	opts := &redis.FTCreateOptions{OnHash: true, Prefix: []interface{}{"event:"}}
 	err := client.FTCreate(ctx, indexName, opts,
-		&redis.FieldSchema{FieldName: "output", FieldType: redis.SearchFieldTypeText},
-		&redis.FieldSchema{FieldName: "rule", FieldType: redis.SearchFieldTypeText},
-		&redis.FieldSchema{FieldName: "priority", FieldType: redis.SearchFieldTypeText},
-		&redis.FieldSchema{FieldName: "hostname", FieldType: redis.SearchFieldTypeText},
-		&redis.FieldSchema{FieldName: "source", FieldType: redis.SearchFieldTypeText},
-		&redis.FieldSchema{FieldName: "tags", FieldType: redis.SearchFieldTypeText},
-		&redis.FieldSchema{FieldName: "outputfields", FieldType: redis.SearchFieldTypeText},
-		&redis.FieldSchema{FieldName: "timestamp", FieldType: redis.SearchFieldTypeNumeric},
-		&redis.FieldSchema{FieldName: "json", FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldOutput, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldRule, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldPriority, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldHostname, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldSource, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldTags, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldOutputFields, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldTimestamp, FieldType: redis.SearchFieldTypeNumeric},
+		&redis.FieldSchema{FieldName: fieldJSON, FieldType: redis.SearchFieldTypeText},
 	).Err()
 	utils.CheckErr(err)
 }

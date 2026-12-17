@@ -40,7 +40,9 @@ func CountKey(client *redis.Client, args *models.Arguments) (models.Results, err
 }
 
 func CountKeyBy(client *redis.Client, args *models.Arguments) (models.Results, error) {
-	if (args.GroupBy != "priority" && args.GroupBy != "rule" && args.GroupBy != "source" && args.GroupBy != "tags" && args.GroupBy != "hostname") || args.GroupBy == "" {
+	switch args.GroupBy {
+	case fieldPriority, fieldRule, fieldSource, fieldTags, fieldHostname:
+	default:
 		return models.Results{}, errors.New("wrong Group By field")
 	}
 	results, err := client.NewAggregateBuilder(context.Background(), indexName, newQuery(args)).

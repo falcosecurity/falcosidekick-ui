@@ -24,8 +24,8 @@ import (
 
 func SearchKey(client *redis.Client, args *models.Arguments) (models.Results, error) {
 	results, err := client.FTSearchWithArgs(context.Background(), indexName, newQuery(args), &redis.FTSearchOptions{
-		Return:      []redis.FTSearchReturn{{FieldName: "json"}},
-		SortBy:      []redis.FTSearchSortBy{{FieldName: "timestamp", Desc: true}},
+		Return:      []redis.FTSearchReturn{{FieldName: fieldJSON}},
+		SortBy:      []redis.FTSearchSortBy{{FieldName: fieldTimestamp, Desc: true}},
 		LimitOffset: args.Page * args.Limit,
 		Limit:       args.Limit,
 	}).Result()
@@ -37,7 +37,7 @@ func SearchKey(client *redis.Client, args *models.Arguments) (models.Results, er
 	evts := models.Events{}
 	for _, i := range results.Docs {
 		var e models.Event
-		if err := json.Unmarshal([]byte(i.Fields["json"]), &e); err != nil {
+		if err := json.Unmarshal([]byte(i.Fields[fieldJSON]), &e); err != nil {
 			return models.Results{}, err
 		}
 		evts = append(evts, e)

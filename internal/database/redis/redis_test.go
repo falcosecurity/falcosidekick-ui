@@ -73,11 +73,11 @@ func TestEventIndex(t *testing.T) {
 		t.Errorf("count: %+v, %v", result, err)
 	}
 	groups := map[string]string{
-		"tags":     "shell",
-		"hostname": "test.host",
-		"rule":     "Test Rule",
-		"priority": "Warning",
-		"source":   args.Source,
+		fieldTags:     "shell",
+		fieldHostname: "test.host",
+		fieldRule:     "Test Rule",
+		fieldPriority: "Warning",
+		fieldSource:   args.Source,
 	}
 	for field, want := range groups {
 		args.GroupBy = field

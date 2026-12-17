@@ -55,18 +55,18 @@ func SetKey(client *redis.Client, event *models.Event) error {
 	key := "event:" + event.UUID
 	args := []any{
 		c.TTL,
-		"rule", event.Rule,
-		"priority", event.Priority,
-		"output", strings.ReplaceAll(utils.Escape(event.Output), ",", ""),
-		"source", event.Source,
-		"timestamp", event.Time.UnixMicro(),
-		"tags", utils.Escape(strings.Join(event.Tags, ",")),
-		"json", jsonString,
-		"outputfields", utils.Escape(strings.Join(of, ",")),
+		fieldRule, event.Rule,
+		fieldPriority, event.Priority,
+		fieldOutput, strings.ReplaceAll(utils.Escape(event.Output), ",", ""),
+		fieldSource, event.Source,
+		fieldTimestamp, event.Time.UnixMicro(),
+		fieldTags, utils.Escape(strings.Join(event.Tags, ",")),
+		fieldJSON, jsonString,
+		fieldOutputFields, utils.Escape(strings.Join(of, ",")),
 		"uuid", event.UUID,
 	}
 	if event.Hostname != "" {
-		args = append(args, "hostname", utils.Escape(event.Hostname))
+		args = append(args, fieldHostname, utils.Escape(event.Hostname))
 	}
 	return addEvent.Run(context.Background(), client, []string{key}, args...).Err()
 }
