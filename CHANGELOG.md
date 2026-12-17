@@ -1,3 +1,11 @@
+# Unreleased
+
+* Replace the unmaintained redisearch-go client with go-redis. If you restrict
+  Redis commands, allow `WATCH`, `UNWATCH`, `EXISTS`, `MULTI`, `HSET` and `EXEC`
+  for event writes. Keep `EXPIRE` enabled when using a TTL.
+* Event count and grouped count endpoints now return HTTP 400 for invalid search
+  queries. Previously, a failed query could return HTTP 200 with a count of zero.
+
 # v2.2.0
 
 * Replace CircleCI by Github Actions
