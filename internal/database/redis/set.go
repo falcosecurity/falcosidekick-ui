@@ -15,20 +15,28 @@ limitations under the License.
 package redis
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
-	"github.com/Issif/redisearch-go/redisearch"
 	"github.com/falcosecurity/falcosidekick-ui/configuration"
 	"github.com/falcosecurity/falcosidekick-ui/internal/models"
 	"github.com/falcosecurity/falcosidekick-ui/internal/utils"
+	"github.com/redis/go-redis/v9"
 )
 
-func SetKey(client *redisearch.Client, event *models.Event) error {
-	c := configuration.GetConfiguration()
+func SetKey(client *redis.Client, event *models.Event) error {
+	return setKey(client, event, time.Duration(configuration.GetConfiguration().TTL)*time.Second)
+}
 
-	jsonString, _ := json.Marshal(event)
+func setKey(client *redis.Client, event *models.Event, ttl time.Duration) error {
+	jsonString, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
 
 	of := make([]string, 0, len(event.OutputFields))
 
@@ -36,21 +44,38 @@ func SetKey(client *redisearch.Client, event *models.Event) error {
 		of = append(of, fmt.Sprintf("%v", i))
 	}
 
-	doc := redisearch.NewDocument(fmt.Sprintf("event:%v", event.UUID), 1.0).
-		Set("rule", event.Rule).
-		Set("priority", event.Priority).
-		Set("output", strings.ReplaceAll(utils.Escape(event.Output), ",", "")).
-		Set("source", event.Source).
-		Set("timestamp", event.Time.UnixNano()/1e3).
-		Set("tags", utils.Escape(strings.Join(event.Tags, ","))).
-		Set("json", string(jsonString)).
-		Set("outputfields", utils.Escape(strings.Join(of, ","))).
-		Set("uuid", event.UUID).
-		SetTTL(c.TTL)
-	if event.Hostname != "" {
-		doc.Set("hostname", utils.Escape(event.Hostname))
+	key := "event:" + event.UUID
+	args := []any{
+		fieldRule, event.Rule,
+		fieldPriority, event.Priority,
+		fieldOutput, strings.ReplaceAll(utils.Escape(event.Output), ",", ""),
+		fieldSource, event.Source,
+		fieldTimestamp, event.Time.UnixMicro(),
+		fieldTags, utils.Escape(strings.Join(event.Tags, ",")),
+		fieldJSON, jsonString,
+		fieldOutputFields, utils.Escape(strings.Join(of, ",")),
+		"uuid", event.UUID,
 	}
-
-	err := client.Index([]redisearch.Document{doc}...)
-	return err
+	if event.Hostname != "" {
+		args = append(args, fieldHostname, utils.Escape(event.Hostname))
+	}
+	ctx := context.Background()
+	// WATCH prevents concurrent submissions from replacing an existing event.
+	return client.Watch(ctx, func(tx *redis.Tx) error {
+		exists, err := tx.Exists(ctx, key).Result()
+		if err != nil {
+			return err
+		}
+		if exists != 0 {
+			return errors.New("event already exists")
+		}
+		_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			pipe.HSet(ctx, key, args...)
+			if ttl > 0 {
+				pipe.Expire(ctx, key, ttl)
+			}
+			return nil
+		})
+		return err
+	}, key)
 }

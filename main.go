@@ -117,7 +117,7 @@ func init() {
 	}
 
 	client := redis.CreateClient()
-	redis.CreateIndex(client)
+	utils.CheckErr(redis.CreateIndex(client))
 	models.CreateOutputs()
 }
 

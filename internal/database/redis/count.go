@@ -15,60 +15,52 @@ limitations under the License.
 package redis
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
-	"github.com/Issif/redisearch-go/redisearch"
 	"github.com/falcosecurity/falcosidekick-ui/internal/models"
 	"github.com/falcosecurity/falcosidekick-ui/internal/utils"
+	"github.com/redis/go-redis/v9"
 )
 
-func CountKey(client *redisearch.Client, args *models.Arguments) (models.Results, error) {
-	query := redisearch.NewQuery(newQuery(args))
-	count, _, err := client.AggregateQuery(redisearch.NewAggregateQuery().SetQuery(query))
-	if err != nil {
-		return models.Results{}, err
-	}
-
-	return models.Results{
-		Stats: models.Statistics{
-			All: int64(count),
-		},
-	}, nil
+func CountKey(client *redis.Client, args *models.Arguments) (models.Results, error) {
+	return search(client, args, 0, 0)
 }
 
-func CountKeyBy(client *redisearch.Client, args *models.Arguments) (models.Results, error) {
-	if (args.GroupBy != "priority" && args.GroupBy != "rule" && args.GroupBy != "source" && args.GroupBy != "tags" && args.GroupBy != "hostname") || args.GroupBy == "" {
+func CountKeyBy(client *redis.Client, args *models.Arguments) (models.Results, error) {
+	switch args.GroupBy {
+	case fieldPriority, fieldRule, fieldSource, fieldTags, fieldHostname:
+	default:
 		return models.Results{}, errors.New("wrong Group By field")
 	}
-	reducer := redisearch.NewReducer("COUNT", []string{})
-	groupBy := redisearch.NewGroupBy().AddFields("@" + args.GroupBy).Reduce(*reducer)
-	query := redisearch.NewQuery(newQuery(args))
-
-	_, results, err := client.AggregateQuery(redisearch.NewAggregateQuery().SetQuery(query).GroupBy(*groupBy))
+	ctx := context.Background()
+	results, err := runQuery(args, func(query string) (*redis.FTAggregateResult, error) {
+		cmd := redis.NewAggregateCmd(ctx, "FT.AGGREGATE", indexName, query,
+			"GROUPBY", 1, "@"+args.GroupBy, "REDUCE", "COUNT", 0, "AS", "count")
+		if err := client.Process(ctx, cmd); err != nil {
+			return nil, err
+		}
+		return cmd.Result()
+	})
 	if err != nil {
 		return models.Results{}, err
 	}
 
 	ag := make(models.Aggregation)
 	var all int64
-	for _, i := range results {
-		if i["__generated_aliascount"] == nil {
-			return models.Results{}, fmt.Errorf("error result from redis for GroupBy %v", args.GroupBy)
-		}
-		key := i[args.GroupBy]
-		count, _ := strconv.ParseInt(i["__generated_aliascount"].(string), 10, 64)
-		switch key.(type) {
-		case string:
-		default:
+	for _, row := range results.Rows {
+		key, ok := row.Fields[args.GroupBy].(string)
+		if !ok || key == "" {
 			continue
 		}
-		if len(key.(string)) == 0 {
-			continue
+		count, err := strconv.ParseInt(fmt.Sprint(row.Fields["count"]), 10, 64)
+		if err != nil {
+			return models.Results{}, fmt.Errorf("invalid count for %s: %w", args.GroupBy, err)
 		}
-		for _, j := range strings.Split(key.(string), ",") {
+		for _, j := range strings.Split(key, ",") {
 			ag[utils.UnEscape(j)] += count
 			all += count
 		}

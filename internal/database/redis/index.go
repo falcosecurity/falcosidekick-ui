@@ -15,44 +15,46 @@ limitations under the License.
 package redis
 
 import (
-	"github.com/Issif/redisearch-go/redisearch"
-	utils "github.com/falcosecurity/falcosidekick-ui/internal/utils"
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/redis/go-redis/v9"
 )
 
-func isIndexExit(client *redisearch.Client) bool {
-	_, err := client.Info()
-	if err != nil {
-		if err.Error() == "NOAUTH Authentication required." {
-			utils.WriteLog("fatal", "Authentication required")
-		}
-		utils.WriteLog("warning", "Index does not exist")
-		return false
+const (
+	indexName         = "search-client-1"
+	fieldRule         = "rule"
+	fieldPriority     = "priority"
+	fieldHostname     = "hostname"
+	fieldSource       = "source"
+	fieldTags         = "tags"
+	fieldTimestamp    = "timestamp"
+	fieldJSON         = "json"
+	fieldOutput       = "output"
+	fieldOutputFields = "outputfields"
+)
+
+func CreateIndex(client *redis.Client) error {
+	ctx := context.Background()
+	err := client.Do(ctx, "FT.INFO", indexName).Err()
+	if err == nil {
+		return nil
 	}
-	return true
-}
-
-func CreateIndex(client *redisearch.Client) {
-	if isIndexExit(client) {
-		return
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "unknown index name") && !strings.Contains(msg, "no such index") && !strings.Contains(msg, "index not found") {
+		return fmt.Errorf("inspect search index %s: %w", indexName, err)
 	}
-
-	// Create a schema
-	schema := redisearch.NewSchema(redisearch.DefaultOptions).
-		AddField(redisearch.NewTextField("output")).
-		AddField(redisearch.NewTextField("rule")).
-		AddField(redisearch.NewTextField("priority")).
-		AddField(redisearch.NewTextField("hostname")).
-		AddField(redisearch.NewTextField("source")).
-		AddField(redisearch.NewTextField("tags")).
-		AddField(redisearch.NewTextField("outputfields")).
-		AddField(redisearch.NewNumericField("timestamp")).
-		AddField(redisearch.NewTextField("json"))
-
-	// Drop an existing index. If the index does not exist an error is returned
-	// client.Drop()
-
-	// Create the index with the given schema
-	utils.WriteLog("warning", "Create Index")
-	err := client.CreateIndex(schema)
-	utils.CheckErr(err)
+	opts := &redis.FTCreateOptions{OnHash: true, Prefix: []interface{}{"event:"}}
+	return client.FTCreate(ctx, indexName, opts,
+		&redis.FieldSchema{FieldName: fieldOutput, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldRule, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldPriority, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldHostname, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldSource, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldTags, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldOutputFields, FieldType: redis.SearchFieldTypeText},
+		&redis.FieldSchema{FieldName: fieldTimestamp, FieldType: redis.SearchFieldTypeNumeric},
+		&redis.FieldSchema{FieldName: fieldJSON, FieldType: redis.SearchFieldTypeText},
+	).Err()
 }
